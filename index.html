@@ -1,0 +1,2564 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#2563eb" />
+<meta name="description" content="离线可用的数学工具：表达式计算、矩阵运算、2D 函数绘图、3D 曲面。" />
+<title>数学工坊 · 网页版</title>
+<style>
+/* 数学工坊 · 网页版样式
+   配色跟随系统深浅色，全部用 CSS 变量，切换时不需要 JS */
+
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --border: #e3e6ea;
+  --text: #1c1f23;
+  --text-dim: #6b7280;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --danger: #d92d20;
+  --radius: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1216;
+    --panel: #161c22;
+    --border: #26303a;
+    --text: #e8edf2;
+    --text-dim: #94a3b3;
+    --accent: #5b9cff;
+    --accent-soft: rgba(91, 156, 255, 0.14);
+    --danger: #ff6b60;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex-wrap: wrap;
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.2px;
+  margin-right: auto;
+}
+
+.brand span { color: var(--text-dim); font-weight: 400; font-size: 12px; margin-left: 6px; }
+
+button, select, input[type="text"], input[type="number"], textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 6px 10px;
+  outline: none;
+}
+
+button { cursor: pointer; transition: background 0.15s ease; }
+button:hover { background: var(--accent-soft); }
+button:active { transform: translateY(0.5px); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { filter: brightness(1.06); background: var(--accent); }
+button.ghost { background: transparent; }
+button.danger { color: var(--danger); border-color: var(--border); }
+button.chip {
+  padding: 4px 9px;
+  font-size: 13px;
+  border-radius: 20px;
+  background: transparent;
+}
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+nav.tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+nav.tabs button {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 7px 14px;
+  border-radius: 10px;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+nav.tabs button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.panel { display: none; flex: 1; flex-direction: column; min-height: 0; padding: 14px; gap: 12px; }
+.panel.active { display: flex; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row .grow { flex: 1; min-width: 120px; }
+
+input.expr, .expr {
+  width: 100%;
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-size: 15px;
+  padding: 10px 12px;
+}
+
+.result {
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-size: 22px;
+  font-weight: 600;
+  min-height: 34px;
+  word-break: break-all;
+}
+
+.result.error { color: var(--danger); font-size: 14px; font-weight: 400; }
+
+.hint { color: var(--text-dim); font-size: 12px; line-height: 1.6; }
+
+/* 画布用绝对定位铺满容器：
+   若让它参与普通流并写 height:100%，父容器高度是 auto，
+   每次 resize() 改 canvas.width 都会改变它的内在宽高比，
+   高度会被不断“撑大”（实测会涨到 1875px 的正方形），
+   绝对定位后画布尺寸只由容器决定，不会形成反馈循环。 */
+canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  border-radius: var(--radius);
+}
+
+.canvas-wrap {
+  /* 用明确的视口比例给画布定高，不依赖 flex 链上的高度传递 */
+  flex: 0 0 auto;
+  height: clamp(320px, calc(100dvh - 300px), 760px);
+  min-height: 320px;
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.canvas-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+  pointer-events: none;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+/* 矩阵 */
+.matrix-grid {
+  display: grid;
+  gap: 4px;
+  justify-content: start;
+}
+
+.matrix-grid input {
+  width: 62px;
+  padding: 6px 4px;
+  text-align: center;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 13px;
+}
+
+.matrix-result { overflow-x: auto; }
+
+table.matrix {
+  border-collapse: collapse;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 13px;
+}
+
+table.matrix td {
+  padding: 5px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+
+table.matrix td:first-child { border-left: 1px solid var(--text-dim); }
+table.matrix td:last-child { border-right: 1px solid var(--text-dim); }
+table.matrix tr:first-child td { border-top: 1px solid var(--text-dim); }
+table.matrix tr:last-child td { border-bottom: 1px solid var(--text-dim); }
+
+.history { max-height: 180px; overflow-y: auto; font-size: 13px; }
+.history div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--border);
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+}
+.history div:last-child { border-bottom: none; }
+
+dialog {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  padding: 16px;
+  max-width: 380px;
+  width: calc(100% - 40px);
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.42); }
+dialog h3 { margin: 0 0 10px; font-size: 15px; }
+dialog .project-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; max-height: 240px; overflow-y: auto; }
+dialog .project-item { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 9px; }
+dialog .project-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+dialog .project-item .meta { color: var(--text-dim); font-size: 11px; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%) translateY(20px);
+  background: rgba(28, 31, 35, 0.92);
+  color: #fff;
+  font-size: 13px;
+  padding: 9px 16px;
+  border-radius: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 99;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+@media (max-width: 640px) {
+  .brand span { display: none; }
+  .panel { padding: 10px; }
+  .canvas-wrap { height: clamp(280px, calc(100dvh - 320px), 520px); min-height: 280px; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">数学工坊<span>离线可用 · 无需登录</span></div>
+  <button class="ghost" id="btn-projects" title="工程管理">工程</button>
+  <button class="ghost" id="btn-save" title="保存到本机">保存</button>
+</header>
+
+<nav class="tabs">
+  <button class="active" data-tab="calc">计算</button>
+  <button data-tab="matrix">矩阵</button>
+  <button data-tab="plot2d">2D 绘图</button>
+  <button data-tab="plot3d">3D 曲面</button>
+</nav>
+
+<main>
+  <!-- ---------------------------------------------------------- 计算 -->
+  <section class="panel active" id="panel-calc">
+    <div class="card">
+      <input class="expr" id="calc-input" type="text" inputmode="text" autocomplete="off"
+             spellcheck="false" placeholder="例如 2x^2 + sin(x)  （回车计算）" />
+      <div class="row" style="margin-top:10px">
+        <button class="chip" data-insert="sin(">sin</button>
+        <button class="chip" data-insert="cos(">cos</button>
+        <button class="chip" data-insert="tan(">tan</button>
+        <button class="chip" data-insert="ln(">ln</button>
+        <button class="chip" data-insert="sqrt(">√</button>
+        <button class="chip" data-insert="^">^</button>
+        <button class="chip" data-insert="pi">π</button>
+        <button class="chip" data-insert="e">e</button>
+        <button class="chip" data-insert="x">x</button>
+      </div>
+      <div class="result" id="calc-result" style="margin-top:12px"> </div>
+      <div class="hint" id="calc-hint">支持隐式乘号：2x、2(x+1)、sin(x)cos(x)；√ 可写作 √x 或 sqrt(x)</div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <strong style="font-size:13px">历史</strong>
+        <button class="ghost" id="btn-clear-history" style="font-size:12px;padding:3px 8px">清空</button>
+      </div>
+      <div class="history" id="calc-history"></div>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------- 矩阵 -->
+  <section class="panel" id="panel-matrix">
+    <div class="card">
+      <div class="row">
+        <span style="font-size:13px">矩阵 A</span>
+        <select id="size-a">
+          <option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
+        </select>
+        <span style="font-size:13px;margin-left:12px">矩阵 B</span>
+        <select id="size-b">
+          <option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="align-items:flex-start;gap:20px">
+        <div>
+          <div class="hint" style="margin-bottom:6px">A</div>
+          <div class="matrix-grid" id="grid-a"></div>
+        </div>
+        <div>
+          <div class="hint" style="margin-bottom:6px">B</div>
+          <div class="matrix-grid" id="grid-b"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <button data-op="add">A + B</button>
+        <button data-op="sub">A − B</button>
+        <button data-op="mul">A × B</button>
+        <button data-op="transpose">Aᵀ</button>
+        <button data-op="det">|A|</button>
+        <button data-op="inv">A⁻¹</button>
+        <button class="ghost" data-op="detb" style="font-size:12px">|B|</button>
+      </div>
+      <div class="matrix-result" id="matrix-result">
+        <span class="hint">选择运算后在这里显示结果</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------- 2D -->
+  <section class="panel" id="panel-plot2d">
+    <div class="card">
+      <div class="row">
+        <label class="hint"><input type="radio" name="mode2d" value="function" checked /> y = f(x)</label>
+        <label class="hint"><input type="radio" name="mode2d" value="parametric" /> 参数方程</label>
+      </div>
+      <div id="mode-function" style="margin-top:8px">
+        <input class="expr" id="expr-2d" type="text" value="sin(x)" autocomplete="off" spellcheck="false" />
+      </div>
+      <div id="mode-parametric" style="margin-top:8px;display:none">
+        <div class="row">
+          <input class="expr grow" id="param-x" type="text" value="cos(t)" autocomplete="off" spellcheck="false" />
+          <input class="expr grow" id="param-y" type="text" value="sin(t)" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span class="hint">t 从</span>
+          <input type="text" id="param-tmin" value="0" style="width:80px" />
+          <span class="hint">到</span>
+          <input type="text" id="param-tmax" value="6.2832" style="width:90px" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="chip" id="btn-add-point">加点</button>
+        <button class="chip" id="btn-add-line">直线</button>
+        <button class="chip" id="btn-add-circle">圆</button>
+        <button class="chip" id="btn-del-element">删除选中</button>
+        <button class="chip" id="btn-reset-2d">复位视图</button>
+        <button class="chip" id="btn-save-2d-img">存图</button>
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="canvas-2d"></canvas>
+      <div class="canvas-hint">拖动空白处平移 · 滚轮/双指缩放 · 拖动圆点改图形</div>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------- 3D -->
+  <section class="panel" id="panel-plot3d">
+    <div class="card">
+      <input class="expr" id="expr-3d" type="text" value="sin(x)*cos(y)" autocomplete="off" spellcheck="false" />
+      <div class="row" style="margin-top:10px">
+        <span class="hint">x</span>
+        <input type="text" id="domain-xmin" value="-3" style="width:64px" />
+        <span class="hint">~</span>
+        <input type="text" id="domain-xmax" value="3" style="width:64px" />
+        <span class="hint">y</span>
+        <input type="text" id="domain-ymin" value="-3" style="width:64px" />
+        <span class="hint">~</span>
+        <input type="text" id="domain-ymax" value="3" style="width:64px" />
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span class="hint">网格</span>
+        <input type="range" id="resolution" min="16" max="72" step="4" value="40" style="flex:1;min-width:100px" />
+        <span class="hint" id="resolution-label">40</span>
+        <select id="palette" style="font-size:12px">
+          <option value="classic">经典</option>
+          <option value="thermal">冷暖</option>
+        </select>
+        <label class="hint"><input type="checkbox" id="wireframe" /> 线框</label>
+        <button class="chip" id="btn-reset-3d">重置视角</button>
+        <button class="chip" id="btn-save-3d-img">存图</button>
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="canvas-3d"></canvas>
+      <div class="canvas-hint">拖动旋转 · 滚轮/双指缩放 · 缺口处代表函数在该处断开</div>
+    </div>
+  </section>
+</main>
+
+<!-- 工程管理 -->
+<dialog id="dialog-projects">
+  <h3>工程管理</h3>
+  <div class="project-list" id="project-list"></div>
+  <div class="row" style="margin-top:8px">
+    <button class="primary" id="btn-new-project">新建工程</button>
+    <button class="ghost" id="btn-close-projects">关闭</button>
+  </div>
+  <div class="hint" style="margin-top:10px">工程保存在本机浏览器中，清理浏览器数据会一起清除，重要内容请用“导出”备份。</div>
+  <div class="row" style="margin-top:8px">
+    <button class="ghost" id="btn-export-project" style="font-size:12px">导出当前工程</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/*
+ * 表达式解析与求值（零依赖）
+ *
+ * 分两层：
+ *  1) normalize()：把"手写习惯"整理成标准写法（全角符号、π、√、隐式乘号）
+ *  2) compile()：词法 + 递归下降语法分析，生成可反复求值的闭包
+ *
+ * 设计取舍：这里只做"四则 + 幂 + 函数"，没有矩阵/微积分语义，
+ * 真正的复杂符号运算交给数学库或后端，前端保持小而稳。
+ */
+
+const MLExpr = (() => {
+  // ---------------------------------------------------------------- 规范化
+
+  const FUNCTION_NAMES = new Set([
+    'sin', 'cos', 'tan', 'cot', 'sec', 'csc',
+    'asin', 'acos', 'atan', 'atan2', 'arcsin', 'arccos', 'arctan',
+    'sinh', 'cosh', 'tanh',
+    'ln', 'lg', 'log', 'log2', 'log10',
+    'exp', 'sqrt', 'cbrt', 'abs',
+    'floor', 'ceil', 'round', 'sign', 'min', 'max', 'pow'
+  ]);
+
+  /** 形如 pix / pi2 / pi( 的写法，需要在 pi 后面补乘号 */
+  const PI_FOLLOWED_BY_FACTOR = /(?<![A-Za-z0-9_])pi(?=[A-Za-z0-9(])/g;
+
+  function expandSqrt(input) {
+    if (!input.includes('√')) return input;
+    let out = '';
+    let i = 0;
+    while (i < input.length) {
+      const c = input[i];
+      if (c !== '√') { out += c; i++; continue; }
+      i++;
+      if (i < input.length && input[i] === '(') { out += 'sqrt'; continue; }
+      const start = i;
+      let depth = 0;
+      while (i < input.length) {
+        const ch = input[i];
+        if (ch === '(') { depth++; i++; continue; }
+        if (ch === ')') { if (depth === 0) break; depth--; i++; continue; }
+        if (depth === 0 && !/[A-Za-z0-9._]/.test(ch)) break;
+        i++;
+      }
+      const operand = input.slice(start, i);
+      out += operand ? `sqrt(${operand})` : 'sqrt';
+    }
+    return out;
+  }
+
+  function identifierBefore(s, endIndex) {
+    let j = endIndex;
+    while (j >= 0 && /[A-Za-z0-9_]/.test(s[j])) j--;
+    const token = s.slice(j + 1, endIndex + 1).replace(/^[0-9]+/, '');
+    return /[A-Za-z]/.test(token) ? token : null;
+  }
+
+  function insertImplicitMultiplication(input) {
+    let out = '';
+    for (let i = 0; i < input.length; i++) {
+      const c = input[i];
+      if (i > 0) {
+        const p = input[i - 1];
+        const prevEndsFactor = /[A-Za-z0-9).]/.test(p);
+        const curStartsFactor = /[A-Za-z(]/.test(c) || (/[0-9]/.test(c) && p === ')');
+        const letterLetter = /[A-Za-z]/.test(p) && /[A-Za-z]/.test(c);
+        if (prevEndsFactor && curStartsFactor && !letterLetter) {
+          // 科学计数法 1e-3 不能拆
+          const sci = /[0-9]/.test(p) && /[eE]/.test(c) && i + 1 < input.length &&
+            /[0-9+\-]/.test(input[i + 1]);
+          const ident = c === '(' ? identifierBefore(input, i - 1) : null;
+          const isCall = ident !== null && FUNCTION_NAMES.has(ident.toLowerCase());
+          if (!sci && !isCall) out += '*';
+        }
+      }
+      out += c;
+    }
+    return out;
+  }
+
+  function normalize(raw) {
+    if (!raw || !raw.trim()) return '';
+    let s = raw.trim();
+    s = s.replace(/（/g, '(').replace(/）/g, ')')
+      .replace(/，/g, ',').replace(/＋/g, '+').replace(/－/g, '−')
+      .replace(/＊/g, '*').replace(/／/g, '/');
+    s = s.replace(/×/g, '*').replace(/·/g, '*').replace(/÷/g, '/')
+      .replace(/[−–—]/g, '-')
+      .replace(/π/g, 'pi')
+      .replace(/²/g, '^2')
+      .replace(/³/g, '^3');
+    s = expandSqrt(s);
+    s = insertImplicitMultiplication(s);
+    s = s.replace(PI_FOLLOWED_BY_FACTOR, 'pi*');
+    return s.trim();
+  }
+
+  // ---------------------------------------------------------------- 词法
+
+  function tokenize(src) {
+    const tokens = [];
+    let i = 0;
+    while (i < src.length) {
+      const c = src[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (/[0-9.]/.test(c)) {
+        let j = i;
+        while (j < src.length && /[0-9.]/.test(src[j])) j++;
+        // 科学计数法：1e-3、2.5E8
+        if (j < src.length && /[eE]/.test(src[j]) && /[0-9.]/.test(src[i])) {
+          let k = j + 1;
+          if (k < src.length && /[+\-]/.test(src[k])) k++;
+          if (k < src.length && /[0-9]/.test(src[k])) {
+            while (k < src.length && /[0-9]/.test(src[k])) k++;
+            j = k;
+          }
+        }
+        const text = src.slice(i, j);
+        if ((text.split('.')[0].match(/\./g) || []).length > 1) throw new Error(`数字格式有误：${text}`);
+        tokens.push({ type: 'num', value: parseFloat(text) });
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        let j = i;
+        while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++;
+        tokens.push({ type: 'ident', value: src.slice(i, j) });
+        i = j;
+        continue;
+      }
+      if ('+-*/^(),'.includes(c)) { tokens.push({ type: c }); i++; continue; }
+      throw new Error(`无法识别的字符：${c}`);
+    }
+    return tokens;
+  }
+
+  // ---------------------------------------------------------------- 语法 + 求值
+
+  const CONSTANTS = { pi: Math.PI, e: Math.E };
+  const FUNCTIONS = {
+    sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    cot: (x) => 1 / Math.tan(x), sec: (x) => 1 / Math.cos(x), csc: (x) => 1 / Math.sin(x),
+    asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2,
+    arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan,
+    sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+    ln: Math.log, log: Math.log, lg: Math.log10, log10: Math.log10, log2: Math.log2,
+    exp: Math.exp, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs,
+    floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+    min: Math.min, max: Math.max, pow: Math.pow
+  };
+
+  function parse(tokens) {
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const eat = (type) => {
+      if (!tokens[pos] || tokens[pos].type !== type) {
+        throw new Error('括号或运算符不匹配');
+      }
+      return tokens[pos++];
+    };
+
+    function parseExpr() {
+      let node = parseTerm();
+      while (peek() && (peek().type === '+' || peek().type === '-')) {
+        const op = tokens[pos++].type;
+        const rhs = parseTerm();
+        const lhs = node;
+        node = op === '+'
+          ? (s) => lhs(s) + rhs(s)
+          : (s) => lhs(s) - rhs(s);
+      }
+      return node;
+    }
+
+    function parseTerm() {
+      let node = parseUnary();
+      while (peek() && (peek().type === '*' || peek().type === '/')) {
+        const op = tokens[pos++].type;
+        const rhs = parseUnary();
+        const lhs = node;
+        node = op === '*'
+          ? (s) => lhs(s) * rhs(s)
+          : (s) => lhs(s) / rhs(s);
+      }
+      return node;
+    }
+
+    function parseUnary() {
+      if (peek() && peek().type === '-') { pos++; const v = parseUnary(); return (s) => -v(s); }
+      if (peek() && peek().type === '+') { pos++; return parseUnary(); }
+      return parsePower();
+    }
+
+    function parsePower() {
+      const base = parsePrimary();
+      if (peek() && peek().type === '^') {
+        pos++;
+        const exp = parseUnary();      // 右结合，且允许 2^-1
+        return (s) => Math.pow(base(s), exp(s));
+      }
+      return base;
+    }
+
+    function parsePrimary() {
+      const t = peek();
+      if (!t) throw new Error('表达式不完整');
+      if (t.type === 'num') { pos++; const v = t.value; return () => v; }
+      if (t.type === '(') {
+        pos++;
+        const inner = parseExpr();
+        eat(')');
+        return inner;
+      }
+      if (t.type === 'ident') {
+        pos++;
+        const name = t.value;
+        if (peek() && peek().type === '(') {
+          pos++;
+          const args = [];
+          if (peek() && peek().type !== ')') {
+            args.push(parseExpr());
+            while (peek() && peek().type === ',') { pos++; args.push(parseExpr()); }
+          }
+          eat(')');
+          const fn = FUNCTIONS[name] || FUNCTIONS[name.toLowerCase()];
+          if (!fn) throw new Error(`未知函数：${name}`);
+          return (s) => fn(...args.map((a) => a(s)));
+        }
+        if (name in CONSTANTS) { const v = CONSTANTS[name]; return () => v; }
+        const lower = name.toLowerCase();
+        if (lower in CONSTANTS) { const v = CONSTANTS[lower]; return () => v; }
+        return (s) => {
+          const value = s[name] ?? s[lower];
+          return value === undefined ? NaN : value;
+        };
+      }
+      throw new Error('运算符使用有误');
+    }
+
+    const ast = parseExpr();
+    if (pos !== tokens.length) throw new Error('括号或运算符不匹配');
+    return ast;
+  }
+
+  /** 编译表达式，失败时返回 Error 对象 */
+  function compile(raw) {
+    const normalized = normalize(raw);
+    if (!normalized) return { error: new Error('请输入表达式') };
+    if (normalized.length > 512) return { error: new Error('表达式过长（上限 512 字符）') };
+    try {
+      const ast = parse(tokenize(normalized));
+      return {
+        normalized,
+        eval: (scope) => {
+          try {
+            const v = ast(scope);
+            return Number.isFinite(v) ? v : NaN;
+          } catch (e) {
+            return NaN;
+          }
+        }
+      };
+    } catch (e) {
+      return { error: new Error(e.message) };
+    }
+  }
+
+  /** 一次性求值 */
+  function evaluate(raw, scope = {}) {
+    const c = compile(raw);
+    if (c.error) return { error: c.error };
+    const value = c.eval({ x: 0, y: 0, t: 0, ...scope });
+    if (Number.isNaN(value)) return { error: new Error('结果无定义（超出定义域或除零）') };
+    return { value };
+  }
+
+  /** 数字格式化：去掉浮点噪声 */
+  function formatNumber(v, digits = 10) {
+    if (!Number.isFinite(v)) return 'NaN';
+    if (Math.abs(v) < 1e-12) return '0';
+    if (Math.abs(v) >= 1e10 || Math.abs(v) < 1e-6) return v.toExponential(Math.min(digits, 8));
+    const fixed = v.toPrecision(digits);
+    return String(parseFloat(fixed));
+  }
+
+  return { normalize, compile, evaluate, formatNumber, FUNCTIONS, CONSTANTS };
+})();
+
+if (typeof module !== 'undefined') module.exports = MLExpr;
+</script>
+<script>
+/*
+ * 矩阵运算（零依赖，1~6 阶，足够教学使用）
+ *
+ * 全部返回 { ok, value } 或 { ok:false, error }，
+ * 由 UI 决定怎么提示，不在计算层抛异常。
+ */
+
+const MLMatrix = (() => {
+  const EPS = 1e-12;
+
+  function create(rows, cols, fill = 0) {
+    return Array.from({ length: rows }, () => new Array(cols).fill(fill));
+  }
+
+  function clone(m) {
+    return m.map((row) => row.slice());
+  }
+
+  function sameSize(a, b) {
+    return a.length === b.length && a[0].length === b[0].length;
+  }
+
+  function add(a, b) {
+    if (!sameSize(a, b)) return { ok: false, error: `加法要求同型：A 为 ${shape(a)}，B 为 ${shape(b)}` };
+    return { ok: true, value: a.map((row, i) => row.map((v, j) => v + b[i][j])) };
+  }
+
+  function subtract(a, b) {
+    if (!sameSize(a, b)) return { ok: false, error: `减法要求同型：A 为 ${shape(a)}，B 为 ${shape(b)}` };
+    return { ok: true, value: a.map((row, i) => row.map((v, j) => v - b[i][j])) };
+  }
+
+  function multiply(a, b) {
+    if (a[0].length !== b.length) {
+      return { ok: false, error: `乘法要求 A 的列数 = B 的行数，当前 A 为 ${shape(a)}，B 为 ${shape(b)}` };
+    }
+    const out = create(a.length, b[0].length);
+    for (let i = 0; i < a.length; i++) {
+      for (let j = 0; j < b[0].length; j++) {
+        let sum = 0;
+        for (let k = 0; k < b.length; k++) sum += a[i][k] * b[k][j];
+        out[i][j] = sum;
+      }
+    }
+    return { ok: true, value: out };
+  }
+
+  function transpose(a) {
+    const out = create(a[0].length, a.length);
+    for (let i = 0; i < a.length; i++) {
+      for (let j = 0; j < a[0].length; j++) out[j][i] = a[i][j];
+    }
+    return { ok: true, value: out };
+  }
+
+  function isSquare(m) {
+    return m.length === m[0].length;
+  }
+
+  /** 行列式：带部分主元的高斯消元，O(n^3) */
+  function determinant(m) {
+    if (!isSquare(m)) return { ok: false, error: `行列式只对方阵有定义，当前为 ${shape(m)}` };
+    const n = m.length;
+    const a = clone(m);
+    let det = 1;
+    for (let col = 0; col < n; col++) {
+      let pivot = col;
+      for (let r = col + 1; r < n; r++) {
+        if (Math.abs(a[r][col]) > Math.abs(a[pivot][col])) pivot = r;
+      }
+      if (Math.abs(a[pivot][col]) < EPS) return { ok: true, value: 0 };
+      if (pivot !== col) { [a[pivot], a[col]] = [a[col], a[pivot]]; det = -det; }
+      det *= a[col][col];
+      for (let r = col + 1; r < n; r++) {
+        const factor = a[r][col] / a[col][col];
+        for (let c = col; c < n; c++) a[r][c] -= factor * a[col][c];
+      }
+    }
+    return { ok: true, value: det };
+  }
+
+  /** 逆矩阵：高斯-约当消元，主元过小判奇异 */
+  function inverse(m) {
+    if (!isSquare(m)) return { ok: false, error: `只有方阵才可求逆，当前为 ${shape(m)}` };
+    const n = m.length;
+    const a = clone(m);
+    const inv = create(n, n);
+    for (let i = 0; i < n; i++) inv[i][i] = 1;
+
+    for (let col = 0; col < n; col++) {
+      let pivot = col;
+      for (let r = col + 1; r < n; r++) {
+        if (Math.abs(a[r][col]) > Math.abs(a[pivot][col])) pivot = r;
+      }
+      if (Math.abs(a[pivot][col]) < 1e-9) {
+        return { ok: false, error: '矩阵奇异（行列式为 0），不存在逆矩阵' };
+      }
+      if (pivot !== col) {
+        [a[pivot], a[col]] = [a[col], a[pivot]];
+        [inv[pivot], inv[col]] = [inv[col], inv[pivot]];
+      }
+      const p = a[col][col];
+      for (let c = 0; c < n; c++) { a[col][c] /= p; inv[col][c] /= p; }
+      for (let r = 0; r < n; r++) {
+        if (r === col) continue;
+        const factor = a[r][col];
+        if (Math.abs(factor) < EPS) continue;
+        for (let c = 0; c < n; c++) {
+          a[r][c] -= factor * a[col][c];
+          inv[r][c] -= factor * inv[col][c];
+        }
+      }
+    }
+    return { ok: true, value: inv };
+  }
+
+  /** "1 2; 3 4" / 换行 / 逗号分隔 → 二维数组 */
+  function parseText(text) {
+    if (!text || !text.trim()) return { ok: false, error: '请输入矩阵数据' };
+    const rows = text.replace(/；/g, ';').split(/[\n;]/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .map((line) => line.split(/[\s,]+/).filter(Boolean).map((token) => {
+        const v = Number(token);
+        if (!Number.isFinite(v)) throw new Error(`无法解析数值：${token}`);
+        return v;
+      }));
+    if (rows.length === 0) return { ok: false, error: '请输入矩阵数据' };
+    const cols = rows[0].length;
+    if (rows.some((r) => r.length !== cols)) return { ok: false, error: '每一行的列数必须一致' };
+    return { ok: true, value: rows };
+  }
+
+  function shape(m) {
+    return `${m.length}×${m[0].length}`;
+  }
+
+  return { create, clone, add, subtract, multiply, transpose, determinant, inverse, parseText, shape, isSquare };
+})();
+
+if (typeof module !== 'undefined') module.exports = MLMatrix;
+</script>
+<script>
+/*
+ * 2D 绘图：视口换算 + 网格刻度 + 函数/参数方程曲线 + 可拖动几何图元
+ *
+ * 坐标约定：世界坐标 y 轴向上，屏幕 y 轴向下，统一在 toScreenY 里做翻转。
+ */
+
+const MLPlot2D = (() => {
+  const MIN_SCALE = 0.02;
+  const MAX_SCALE = 20000;
+
+  // ------------------------------------------------------------ 视口
+
+  class Viewport {
+    constructor(centerX = 0, centerY = 0, scale = 60) {
+      this.centerX = centerX;
+      this.centerY = centerY;
+      this.scale = scale;
+    }
+    toScreenX(x, w) { return w / 2 + (x - this.centerX) * this.scale; }
+    toScreenY(y, h) { return h / 2 - (y - this.centerY) * this.scale; }
+    toWorldX(px, w) { return this.centerX + (px - w / 2) / this.scale; }
+    toWorldY(py, h) { return this.centerY - (py - h / 2) / this.scale; }
+    panByPixels(dx, dy) {
+      this.centerX -= dx / this.scale;
+      this.centerY += dy / this.scale;
+    }
+    /** 以屏幕点为中心缩放，保证该点的世界坐标不动 */
+    zoomAt(factor, focusX, focusY, w, h) {
+      if (!Number.isFinite(factor) || factor <= 0) return;
+      const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, this.scale * factor));
+      if (next === this.scale) return;
+      const wx = this.toWorldX(focusX, w);
+      const wy = this.toWorldY(focusY, h);
+      this.scale = next;
+      this.centerX = wx - (focusX - w / 2) / this.scale;
+      this.centerY = wy + (focusY - h / 2) / this.scale;
+    }
+    bounds(w, h) {
+      return {
+        minX: this.toWorldX(0, w),
+        maxX: this.toWorldX(w, w),
+        minY: this.toWorldY(h, h),
+        maxY: this.toWorldY(0, h)
+      };
+    }
+    clone() { return new Viewport(this.centerX, this.centerY, this.scale); }
+  }
+
+  // ------------------------------------------------------------ 刻度
+
+  /** 刻度间隔只取 1-2-5 序列 */
+  function niceStep(rough) {
+    if (!(rough > 0)) return 1;
+    const exp = Math.floor(Math.log10(rough));
+    const base = rough / Math.pow(10, exp);
+    let nice;
+    if (base <= 1) nice = 1;
+    else if (base <= 2) nice = 2;
+    else if (base <= 5) nice = 5;
+    else nice = 10;
+    return nice * Math.pow(10, exp);
+  }
+
+  function ticks(min, max, targetCount = 8) {
+    const span = max - min;
+    if (!(span > 0) || !Number.isFinite(span)) return [];
+    const step = niceStep(span / targetCount);
+    const start = Math.ceil(min / step) * step;
+    const out = [];
+    for (let v = start; v <= max + step * 1e-6; v += step) {
+      out.push(Math.abs(v) < step * 1e-6 ? 0 : v);
+      if (out.length > 200) break;
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ 几何场景
+
+  let seq = 0;
+  function newId(prefix) { return `${prefix}${++seq}`; }
+
+  const Scene = {
+    create() { return { points: [], lines: [], circles: [] }; },
+    addPoint(scene, x, y) {
+      const p = { id: newId('p'), x, y };
+      scene.points.push(p);
+      return p;
+    },
+    addLine(scene, aId, bId) {
+      if (aId === bId) return null;
+      const line = { id: newId('l'), aId, bId };
+      scene.lines.push(line);
+      return line;
+    },
+    addCircle(scene, centerId, rimId) {
+      if (centerId === rimId) return null;
+      const circle = { id: newId('c'), centerId, rimId };
+      scene.circles.push(circle);
+      return circle;
+    },
+    pointById(scene, id) { return scene.points.find((p) => p.id === id); },
+    /** 删除点会级联删除依赖它的直线与圆 */
+    removePoint(scene, id) {
+      scene.points = scene.points.filter((p) => p.id !== id);
+      scene.lines = scene.lines.filter((l) => l.aId !== id && l.bId !== id);
+      scene.circles = scene.circles.filter((c) => c.centerId !== id && c.rimId !== id);
+    },
+    removeElement(scene, id) {
+      if (id.startsWith('l')) scene.lines = scene.lines.filter((l) => l.id !== id);
+      else if (id.startsWith('c')) scene.circles = scene.circles.filter((c) => c.id !== id);
+      else Scene.removePoint(scene, id);
+    },
+    hitTest(scene, vp, w, h, px, py, tolerance = 28) {
+      let best = null;
+      let bestDist = tolerance;
+      for (const p of scene.points) {
+        const dx = vp.toScreenX(p.x, w) - px;
+        const dy = vp.toScreenY(p.y, h) - py;
+        const d = Math.hypot(dx, dy);
+        if (d <= bestDist) { bestDist = d; best = p; }
+      }
+      return best;
+    }
+  };
+
+  // ------------------------------------------------------------ 曲线采样
+
+  /**
+   * 采样曲线。相邻点纵向跳变过大时断开，避免 tan(x) 的渐近线画出竖直假线。
+   */
+  function sampleFunction(fn, bounds, widthPx, heightPx) {
+    const count = Math.max(80, Math.min(2000, Math.round(widthPx)));
+    const step = (bounds.maxX - bounds.minX) / count;
+    const guard = (bounds.maxY - bounds.minY) * 2;
+    const segments = [];
+    let current = [];
+    let prevY = null;
+    for (let i = 0; i <= count; i++) {
+      const x = bounds.minX + step * i;
+      const y = fn(x);
+      const valid = Number.isFinite(y) && Math.abs(y) <= Math.abs(bounds.maxY) * 4 + Math.abs(bounds.minY) * 4 + 1e3;
+      if (!valid || (prevY !== null && Math.abs(y - prevY) > guard)) {
+        if (current.length > 1) segments.push(current);
+        current = [];
+        prevY = valid ? y : null;
+        if (valid) current.push([x, y]);
+        continue;
+      }
+      current.push([x, y]);
+      prevY = y;
+    }
+    if (current.length > 1) segments.push(current);
+    return segments;
+  }
+
+  function sampleParametric(fx, fy, tMin, tMax, count = 800) {
+    const out = [];
+    let current = [];
+    let prev = null;
+    for (let i = 0; i <= count; i++) {
+      const t = tMin + ((tMax - tMin) * i) / count;
+      const x = fx(t);
+      const y = fy(t);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        if (current.length > 1) out.push(current);
+        current = [];
+        prev = null;
+        continue;
+      }
+      if (prev && Math.hypot(x - prev[0], y - prev[1]) > (Math.abs(tMax - tMin) / count) * 400) {
+        if (current.length > 1) out.push(current);
+        current = [];
+      }
+      current.push([x, y]);
+      prev = [x, y];
+    }
+    if (current.length > 1) out.push(current);
+    return out;
+  }
+
+  // ------------------------------------------------------------ 渲染
+
+  function createRenderer(canvas, opts) {
+    const ctx = canvas.getContext('2d');
+    const state = {
+      viewport: new Viewport(),
+      mode: 'function',
+      expr: 'sin(x)',
+      xExpr: 'cos(t)',
+      yExpr: 'sin(t)',
+      tMin: 0,
+      tMax: Math.PI * 2,
+      scene: Scene.create(),
+      selectedId: null,
+      colors: opts.colors()
+    };
+
+    let width = 0;
+    let height = 0;
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      width = Math.max(1, rect.width);
+      height = Math.max(1, rect.height);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+
+    function drawGrid(vp, bounds, c) {
+      const xs = ticks(bounds.minX, bounds.maxX, Math.max(4, Math.round(width / 90)));
+      const ys = ticks(bounds.minY, bounds.maxY, Math.max(4, Math.round(height / 90)));
+
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = c.grid;
+      ctx.beginPath();
+      for (const x of xs) {
+        const px = Math.round(vp.toScreenX(x, width)) + 0.5;
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, height);
+      }
+      for (const y of ys) {
+        const py = Math.round(vp.toScreenY(y, height)) + 0.5;
+        ctx.moveTo(0, py);
+        ctx.lineTo(width, py);
+      }
+      ctx.stroke();
+
+      // 坐标轴
+      ctx.strokeStyle = c.axis;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      const originY = vp.toScreenY(0, height);
+      const originX = vp.toScreenX(0, width);
+      ctx.moveTo(0, Math.round(originY) + 0.5);
+      ctx.lineTo(width, Math.round(originY) + 0.5);
+      ctx.moveTo(Math.round(originX) + 0.5, 0);
+      ctx.lineTo(Math.round(originX) + 0.5, height);
+      ctx.stroke();
+
+      // 刻度数字
+      ctx.fillStyle = c.label;
+      ctx.font = '11px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const labelY = Math.min(Math.max(originY + 4, 2), height - 16);
+      for (const x of xs) {
+        if (Math.abs(x) < 1e-9) continue;
+        ctx.fillText(formatTick(x), vp.toScreenX(x, width), labelY);
+      }
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const labelX = Math.min(Math.max(originX - 6, 30), width - 2);
+      for (const y of ys) {
+        if (Math.abs(y) < 1e-9) continue;
+        ctx.fillText(formatTick(y), labelX, vp.toScreenY(y, height));
+      }
+      // 原点
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText('0', originX - 4, Math.min(originY + 4, height - 16));
+    }
+
+    function formatTick(v) {
+      if (Math.abs(v) >= 1e5 || Math.abs(v) < 1e-4) return v.toExponential(0);
+      return String(parseFloat(v.toPrecision(4)));
+    }
+
+    function drawCurve(vp, exprText) {
+      const compiled = MLExpr.compile(exprText);
+      if (compiled.error) return compiled.error.message;
+      const bounds = vp.bounds(width, height);
+      const segments = sampleFunction((x) => compiled.eval({ x, y: 0, t: 0 }), bounds, width, height);
+      ctx.strokeStyle = state.colors.curve;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (const seg of segments) {
+        seg.forEach(([x, y], i) => {
+          const px = vp.toScreenX(x, width);
+          const py = vp.toScreenY(y, height);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+      }
+      ctx.stroke();
+      return null;
+    }
+
+    function drawParametric(vp) {
+      const cx = MLExpr.compile(state.xExpr);
+      const cy = MLExpr.compile(state.yExpr);
+      if (cx.error) return `x(t)：${cx.error.message}`;
+      if (cy.error) return `y(t)：${cy.error.message}`;
+      if (!(state.tMax > state.tMin)) return '参数范围不合法';
+      const segments = sampleParametric(
+        (t) => cx.eval({ x: 0, y: 0, t }),
+        (t) => cy.eval({ x: 0, y: 0, t }),
+        state.tMin, state.tMax
+      );
+      ctx.strokeStyle = state.colors.curve;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (const seg of segments) {
+        seg.forEach(([x, y], i) => {
+          const px = vp.toScreenX(x, width);
+          const py = vp.toScreenY(y, height);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+      }
+      ctx.stroke();
+      return null;
+    }
+
+    function drawScene(vp, c) {
+      // 圆
+      for (const circle of state.scene.circles) {
+        const center = Scene.pointById(state.scene, circle.centerId);
+        const rim = Scene.pointById(state.scene, circle.rimId);
+        if (!center || !rim) continue;
+        const radius = Math.hypot(center.x - rim.x, center.y - rim.y);
+        if (radius < 1e-9) continue;
+        ctx.strokeStyle = c.geo;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(vp.toScreenX(center.x, width), vp.toScreenY(center.y, height), radius * vp.scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // 直线（无限长，裁到画面）
+      for (const line of state.scene.lines) {
+        const a = Scene.pointById(state.scene, line.aId);
+        const b = Scene.pointById(state.scene, line.bId);
+        if (!a || !b) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        if (Math.hypot(dx, dy) < 1e-9) continue;
+        const t = 10000;
+        ctx.strokeStyle = c.geo;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(vp.toScreenX(a.x - dx * t, width), vp.toScreenY(a.y - dy * t, height));
+        ctx.lineTo(vp.toScreenX(a.x + dx * t, width), vp.toScreenY(a.y + dy * t, height));
+        ctx.stroke();
+      }
+      // 点
+      for (const p of state.scene.points) {
+        const px = vp.toScreenX(p.x, width);
+        const py = vp.toScreenY(p.y, height);
+        const selected = p.id === state.selectedId;
+        ctx.beginPath();
+        ctx.arc(px, py, selected ? 8 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = selected ? c.pointActive : c.point;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = c.pointBorder;
+        ctx.stroke();
+      }
+    }
+
+    function draw() {
+      if (!width || !height) return;
+      const c = state.colors;
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = c.background;
+      ctx.fillRect(0, 0, width, height);
+
+      const vp = state.viewport;
+      drawGrid(vp, vp.bounds(width, height), c);
+
+      const err = state.mode === 'function' ? drawCurve(vp, state.expr) : drawParametric(vp);
+      drawScene(vp, c);
+      if (opts.onStatus) opts.onStatus(err, state);
+    }
+
+    // ---------------------------------------------------------- 交互
+
+    let draggingPoint = null;
+    let last = null;
+    const pointers = new Map();
+    let pinchStart = null;
+
+    function localPos(evt) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
+    }
+
+    canvas.addEventListener('pointerdown', (evt) => {
+      canvas.setPointerCapture(evt.pointerId);
+      const pos = localPos(evt);
+      pointers.set(evt.pointerId, pos);
+
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinchStart = {
+          distance: Math.hypot(a.x - b.x, a.y - b.y),
+          scale: state.viewport.scale,
+          center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+        };
+        draggingPoint = null;
+        return;
+      }
+
+      const hit = Scene.hitTest(state.scene, state.viewport, width, height, pos.x, pos.y, 30);
+      if (hit) {
+        draggingPoint = hit;
+        state.selectedId = hit.id;
+        opts.onSelect?.(hit);
+      } else {
+        state.selectedId = null;
+        opts.onSelect?.(null);
+        last = pos;
+      }
+      draw();
+    });
+
+    canvas.addEventListener('pointermove', (evt) => {
+      if (!pointers.has(evt.pointerId) && !draggingPoint && !last) return;
+      const pos = localPos(evt);
+      pointers.set(evt.pointerId, pos);
+
+      if (pointers.size === 2 && pinchStart) {
+        const [a, b] = [...pointers.values()];
+        const distance = Math.hypot(a.x - b.x, a.y - b.y);
+        if (distance > 0 && pinchStart.distance > 0) {
+          const factor = distance / pinchStart.distance;
+          const target = pinchStart.scale * factor;
+          state.viewport.zoomAt(target / state.viewport.scale, pinchStart.center.x, pinchStart.center.y, width, height);
+          draw();
+        }
+        return;
+      }
+
+      if (draggingPoint) {
+        draggingPoint.x = state.viewport.toWorldX(pos.x, width);
+        draggingPoint.y = state.viewport.toWorldY(pos.y, height);
+        opts.onSceneChange?.(state.scene);
+        draw();
+        return;
+      }
+
+      if (last) {
+        state.viewport.panByPixels(pos.x - last.x, pos.y - last.y);
+        last = pos;
+        draw();
+      }
+    });
+
+    function endPointer(evt) {
+      pointers.delete(evt.pointerId);
+      if (pointers.size < 2) pinchStart = null;
+      if (draggingPoint) {
+        draggingPoint = null;
+        opts.onSceneChange?.(state.scene);
+      }
+      last = null;
+    }
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('pointerleave', endPointer);
+
+    canvas.addEventListener('wheel', (evt) => {
+      evt.preventDefault();
+      const pos = localPos(evt);
+      state.viewport.zoomAt(evt.deltaY < 0 ? 1.12 : 1 / 1.12, pos.x, pos.y, width, height);
+      draw();
+    }, { passive: false });
+
+    // 双击复位
+    canvas.addEventListener('dblclick', () => reset());
+
+    function reset() {
+      state.viewport = new Viewport();
+      draw();
+    }
+
+    function setColors(c) { state.colors = c; draw(); }
+
+    function toDataURL() { return canvas.toDataURL('image/png'); }
+
+    return {
+      state,
+      resize,
+      draw,
+      reset,
+      setColors,
+      toDataURL,
+      getSize: () => ({ width, height })
+    };
+  }
+
+  return { Viewport, niceStep, ticks, Scene, createRenderer, sampleFunction, sampleParametric };
+})();
+</script>
+<script>
+/*
+ * 3D 曲面：z = f(x,y)
+ *
+ * 没有引入 three.js —— 这里只需要"网格 + 平面光照 + 画家算法"，
+ * 自己实现约 200 行，换来零依赖、可离线、体积极小。
+ * 面数上限 72×72×2 ≈ 1 万个三角形，排序 + 填充在手机上仍能保持流畅。
+ */
+
+const MLPlot3D = (() => {
+  const JUMP_LIMIT = 0.8;   // 归一化盒子高 1.8，超过这个跨度视为断崖
+
+  /** 稳健分位数：避免极点附近的一两个样本把整张曲面压扁 */
+  function quantile(sorted, q) {
+    if (sorted.length === 0) return 0;
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * q)));
+    return sorted[idx];
+  }
+
+  function buildMesh(fn, xMin, xMax, yMin, yMax, resolution) {
+    if (!(xMax > xMin) || !(yMax > yMin)) {
+      return { error: '定义域不合法，请确保上限大于下限' };
+    }
+    const n = Math.max(8, Math.min(72, Math.round(resolution)));
+    const size = n + 1;
+    const z = new Float64Array(size * size).fill(NaN);
+    const values = [];
+
+    for (let j = 0; j <= n; j++) {
+      const y = yMin + ((yMax - yMin) * j) / n;
+      for (let i = 0; i <= n; i++) {
+        const x = xMin + ((xMax - xMin) * i) / n;
+        const v = fn(x, y);
+        if (Number.isFinite(v)) {
+          z[j * size + i] = v;
+          values.push(v);
+        }
+      }
+    }
+    if (values.length < 4) return { error: '当前定义域内函数没有有效取值' };
+
+    values.sort((a, b) => a - b);
+    let lo = quantile(values, 0.02);
+    let hi = quantile(values, 0.98);
+    if (!(hi - lo > 1e-12)) { lo = values[0]; hi = values[values.length - 1]; }
+    if (!(hi - lo > 1e-12)) { lo -= 0.5; hi += 0.5; }
+    if (hi < lo) { const t = lo; lo = hi; hi = t; }
+
+    const mid = (lo + hi) / 2;
+    const half = Math.max((hi - lo) / 2, 1e-9);
+    const xMid = (xMin + xMax) / 2;
+    const yMid = (yMin + yMax) / 2;
+    const xHalf = Math.max(Math.abs((xMax - xMin) / 2), 1e-9);
+    const yHalf = Math.max(Math.abs((yMax - yMin) / 2), 1e-9);
+
+    // 顶点：归一化到 [-1,1] 的立方体，z 方向 ±0.9
+    const pos = new Float32Array(size * size * 3);
+    const height = new Float32Array(size * size);   // 归一化高度，用于断崖判定
+    const tval = new Float32Array(size * size);     // 0~1，用于取色
+    const valid = new Uint8Array(size * size);
+
+    for (let j = 0; j <= n; j++) {
+      const y = yMin + ((yMax - yMin) * j) / n;
+      for (let i = 0; i <= n; i++) {
+        const idx = j * size + i;
+        const v = z[idx];
+        const base = idx * 3;
+        pos[base] = (xMin + ((xMax - xMin) * i) / n - xMid) / xHalf;
+        pos[base + 1] = (y - yMid) / yHalf;
+        if (Number.isFinite(v)) {
+          valid[idx] = 1;
+          const h = Math.max(-1, Math.min(1, (v - mid) / half)) * 0.9;
+          height[idx] = h;
+          pos[base + 2] = h;
+          tval[idx] = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+        } else {
+          pos[base + 2] = 0;
+          tval[idx] = 0;
+        }
+      }
+    }
+
+    // 面
+    const faces = [];
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const v00 = j * size + i;
+        const v10 = v00 + 1;
+        const v01 = v00 + size;
+        const v11 = v01 + 1;
+        if (!valid[v00] || !valid[v10] || !valid[v01] || !valid[v11]) continue;
+        const hMax = Math.max(height[v00], height[v10], height[v01], height[v11]);
+        const hMin = Math.min(height[v00], height[v10], height[v01], height[v11]);
+        if (hMax - hMin > JUMP_LIMIT) continue;   // 断崖留空，不拉"薄墙"
+        faces.push([v00, v10, v11]);
+        faces.push([v00, v11, v01]);
+      }
+    }
+    if (faces.length === 0) return { error: '曲面在定义域内不连续，无法生成网格' };
+
+    return { pos, faces, height, tval, size, lo, hi };
+  }
+
+  // ------------------------------------------------------------ 调色板
+
+  const PALETTES = {
+    classic: [[44, 62, 134], [46, 139, 158], [82, 183, 136], [242, 208, 123]],
+    thermal: [[58, 111, 247], [99, 199, 232], [246, 242, 214], [244, 158, 76]]
+  };
+
+  function paletteColor(name, t) {
+    const stops = PALETTES[name] || PALETTES.classic;
+    const scaled = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+    const idx = Math.min(stops.length - 2, Math.floor(scaled));
+    const frac = scaled - idx;
+    const a = stops[idx];
+    const b = stops[idx + 1];
+    return [
+      Math.round(a[0] + (b[0] - a[0]) * frac),
+      Math.round(a[1] + (b[1] - a[1]) * frac),
+      Math.round(a[2] + (b[2] - a[2]) * frac)
+    ];
+  }
+
+  // ------------------------------------------------------------ 渲染器
+
+  function createRenderer(canvas, opts) {
+    const ctx = canvas.getContext('2d');
+    let width = 0;
+    let height = 0;
+    let mesh = null;
+
+    const camera = { yaw: -38 * Math.PI / 180, pitch: 22 * Math.PI / 180, distance: 4.2 };
+    const state = { palette: 'classic', wireframe: false, colors: opts.colors() };
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      width = Math.max(1, rect.width);
+      height = Math.max(1, rect.height);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+
+    function setMesh(next) { mesh = next; draw(); }
+
+    function project(p, basis) {
+      const [x, y, z] = p;
+      const dx = x - basis.eye[0];
+      const dy = y - basis.eye[1];
+      const dz = z - basis.eye[2];
+      const cx = dx * basis.right[0] + dy * basis.right[1] + dz * basis.right[2];
+      const cy = dx * basis.up[0] + dy * basis.up[1] + dz * basis.up[2];
+      const cz = dx * basis.forward[0] + dy * basis.forward[1] + dz * basis.forward[2];
+      if (cz <= 0.05) return null;
+      const focal = height / 2 / Math.tan((42 * Math.PI / 180) / 2);
+      return [width / 2 + (focal * cx) / cz, height / 2 - (focal * cy) / cz, cz];
+    }
+
+    function cameraBasis() {
+      const cp = Math.cos(camera.pitch);
+      const sp = Math.sin(camera.pitch);
+      const cy = Math.cos(camera.yaw);
+      const sy = Math.sin(camera.yaw);
+      const eye = [camera.distance * cp * cy, camera.distance * cp * sy, camera.distance * sp];
+      const forward = normalize([-eye[0], -eye[1], -eye[2]]);
+      let right = normalize(cross(forward, [0, 0, 1]));
+      if (length(right) < 1e-6) right = [1, 0, 0];
+      const up = normalize(cross(right, forward));
+      return { eye, forward, right, up };
+    }
+
+    function normalize(v) {
+      const len = Math.hypot(v[0], v[1], v[2]) || 1;
+      return [v[0] / len, v[1] / len, v[2] / len];
+    }
+    function cross(a, b) {
+      return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    }
+    function length(v) { return Math.hypot(v[0], v[1], v[2]); }
+
+    function draw() {
+      if (!width || !height) return;
+      const c = state.colors;
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = c.background;
+      ctx.fillRect(0, 0, width, height);
+
+      const basis = cameraBasis();
+
+      // 地面参考框
+      ctx.strokeStyle = c.axisFaint;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const frame = [[-1, -1, -0.92], [1, -1, -0.92], [1, 1, -0.92], [-1, 1, -0.92], [-1, -1, -0.92]];
+      let started = false;
+      for (const p of frame) {
+        const s = project(p, basis);
+        if (!s) { started = false; continue; }
+        if (!started) { ctx.moveTo(s[0], s[1]); started = true; }
+        else ctx.lineTo(s[0], s[1]);
+      }
+      ctx.stroke();
+
+      if (mesh) {
+        const lightDir = normalize([0.35, -0.6, 0.72]);
+        const pos = mesh.pos;
+        const projected = new Float32Array(pos.length / 3 * 2);
+        const depths = new Float32Array(pos.length / 3);
+        for (let i = 0; i < pos.length / 3; i++) {
+          const s = project([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], basis);
+          if (s) {
+            projected[i * 2] = s[0];
+            projected[i * 2 + 1] = s[1];
+            depths[i] = s[2];
+          } else {
+            projected[i * 2] = NaN;
+            projected[i * 2 + 1] = NaN;
+            depths[i] = NaN;
+          }
+        }
+
+        // 画家算法：远的先画
+        const order = [];
+        for (let f = 0; f < mesh.faces.length; f++) {
+          const [a, b, cc] = mesh.faces[f];
+          const d = depths[a] + depths[b] + depths[cc];
+          if (Number.isNaN(d)) continue;
+          order.push([d / 3, f]);
+        }
+        order.sort((p, q) => q[0] - p[0]);
+
+        for (const [, f] of order) {
+          const [a, b, cc] = mesh.faces[f];
+          const ax = projected[a * 2], ay = projected[a * 2 + 1];
+          const bx = projected[b * 2], by = projected[b * 2 + 1];
+          const x2 = projected[cc * 2], y2 = projected[cc * 2 + 1];
+          if (Number.isNaN(ax) || Number.isNaN(bx) || Number.isNaN(x2)) continue;
+
+          // 面法向（世界坐标）→ 平面光照
+          const p0 = [pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2]];
+          const p1 = [pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]];
+          const p2 = [pos[cc * 3], pos[cc * 3 + 1], pos[cc * 3 + 2]];
+          const n = normalize(cross(
+            [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]],
+            [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]]
+          ));
+          let shade = 0.45 + 0.6 * Math.max(0, n[0] * lightDir[0] + n[1] * lightDir[1] + n[2] * lightDir[2]);
+          shade = Math.max(0.25, Math.min(1.1, shade));
+
+          const t = (mesh.tval[a] + mesh.tval[b] + mesh.tval[cc]) / 3;
+          const rgb = paletteColor(state.palette, t);
+          const fill = `rgb(${Math.round(rgb[0] * shade)},${Math.round(rgb[1] * shade)},${Math.round(rgb[2] * shade)})`;
+
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+          ctx.lineTo(x2, y2);
+          ctx.closePath();
+          ctx.fillStyle = fill;
+          ctx.fill();
+          if (state.wireframe) {
+            ctx.strokeStyle = fill;
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 坐标轴
+      const axes = [
+        [[-1.05, 0, -0.9], [1.05, 0, -0.9]],
+        [[0, -1.05, -0.9], [0, 1.05, -0.9]],
+        [[0, 0, -0.9], [0, 0, 1.05]]
+      ];
+      ctx.strokeStyle = c.axis;
+      ctx.lineWidth = 1.2;
+      for (const [from, to] of axes) {
+        const a = project(from, basis);
+        const b = project(to, basis);
+        if (!a || !b) continue;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+      }
+    }
+
+    // ---------------------------------------------------------- 交互
+
+    let dragging = false;
+    let lastPos = null;
+    const pointers = new Map();
+    let pinchStart = null;
+
+    function pos(evt) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
+    }
+
+    canvas.addEventListener('pointerdown', (evt) => {
+      canvas.setPointerCapture(evt.pointerId);
+      pointers.set(evt.pointerId, pos(evt));
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinchStart = { distance: Math.hypot(a.x - b.x, a.y - b.y), distanceCam: camera.distance };
+      } else {
+        dragging = true;
+        lastPos = pos(evt);
+      }
+    });
+
+    canvas.addEventListener('pointermove', (evt) => {
+      const p = pos(evt);
+      if (pointers.has(evt.pointerId)) pointers.set(evt.pointerId, p);
+
+      if (pointers.size === 2 && pinchStart) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > 0 && pinchStart.distance > 0) {
+          camera.distance = Math.max(2.4, Math.min(12, pinchStart.distanceCam * (pinchStart.distance / d)));
+          draw();
+        }
+        return;
+      }
+      if (!dragging || !lastPos) return;
+      const dx = p.x - lastPos.x;
+      const dy = p.y - lastPos.y;
+      camera.yaw += dx * 0.008;
+      camera.pitch = Math.max(-1.48, Math.min(1.48, camera.pitch + dy * 0.008));
+      lastPos = p;
+      draw();
+    });
+
+    function end(evt) {
+      pointers.delete(evt.pointerId);
+      if (pointers.size < 2) pinchStart = null;
+      if (pointers.size === 0) { dragging = false; lastPos = null; }
+    }
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('pointerleave', end);
+
+    canvas.addEventListener('wheel', (evt) => {
+      evt.preventDefault();
+      camera.distance = Math.max(2.4, Math.min(12, camera.distance * (evt.deltaY > 0 ? 1.1 : 1 / 1.1)));
+      draw();
+    }, { passive: false });
+
+    return {
+      state,
+      camera,
+      resize,
+      draw,
+      setMesh,
+      setColors: (c) => { state.colors = c; draw(); },
+      resetView: () => { camera.yaw = -38 * Math.PI / 180; camera.pitch = 22 * Math.PI / 180; camera.distance = 4.2; draw(); },
+      toDataURL: () => canvas.toDataURL('image/png')
+    };
+  }
+
+  return { buildMesh, createRenderer, paletteColor };
+})();
+</script>
+<script>
+/*
+ * 工程存储：全部落在 localStorage，不联网、不上传。
+ * 一个工程一个 key，另外记录"最近打开"的 id。
+ */
+
+const MLStore = (() => {
+  const PROJECTS_KEY = 'mathlab.projects.v1';
+  const LAST_KEY = 'mathlab.last.v1';
+
+  function readAll() {
+    try {
+      const raw = localStorage.getItem(PROJECTS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeAll(map) {
+    try {
+      localStorage.setItem(PROJECTS_KEY, JSON.stringify(map));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function list() {
+    const map = readAll();
+    return Object.values(map)
+      .map((p) => ({ id: p.id, name: p.name, updatedAt: p.updatedAt }))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
+  function load(id) {
+    return readAll()[id] || null;
+  }
+
+  function save(project) {
+    const map = readAll();
+    map[project.id] = { ...project, updatedAt: Date.now() };
+    return writeAll(map);
+  }
+
+  function remove(id) {
+    const map = readAll();
+    delete map[id];
+    const ok = writeAll(map);
+    if (lastId() === id) localStorage.removeItem(LAST_KEY);
+    return ok;
+  }
+
+  function lastId() {
+    return localStorage.getItem(LAST_KEY);
+  }
+
+  function setLast(id) {
+    localStorage.setItem(LAST_KEY, id);
+  }
+
+  function newId() {
+    return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  return { list, load, save, remove, lastId, setLast, newId };
+})();
+</script>
+<script>
+/*
+ * 页面装配：把计算 / 矩阵 / 2D / 3D 四个面板接到同一个工程状态上。
+ * 状态变化统一走 scheduleSave()，800ms 防抖后写 localStorage。
+ */
+
+(() => {
+  // ------------------------------------------------------------ 主题配色
+
+  function readColors() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name, fallback) => (css.getPropertyValue(name) || fallback).trim();
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    return {
+      dark,
+      background: v('--panel', dark ? '#161c22' : '#ffffff'),
+      grid: dark ? 'rgba(148,163,179,0.14)' : 'rgba(28,31,35,0.08)',
+      axis: dark ? '#5d6b7a' : '#8a919b',
+      axisFaint: dark ? 'rgba(93,107,122,0.55)' : 'rgba(138,145,155,0.55)',
+      label: v('--text-dim', dark ? '#94a3b3' : '#6b7280'),
+      curve: dark ? '#5b9cff' : '#2563eb',
+      geo: dark ? '#7cd0a0' : '#1f9d63',
+      point: dark ? '#5b9cff' : '#2563eb',
+      pointActive: dark ? '#ffb45c' : '#e8833a',
+      pointBorder: dark ? '#0e1216' : '#ffffff'
+    };
+  }
+
+  let colors = readColors();
+
+  // ------------------------------------------------------------ 工具
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  let toastTimer = null;
+  function toast(message) {
+    const el = $('#toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function debounce(fn, delay) {
+    let timer = null;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), delay);
+    };
+  }
+
+  function defaultProject() {
+    return {
+      id: MLStore.newId(),
+      name: '我的第一个工程',
+      updatedAt: Date.now(),
+      calc: { expr: '', history: [] },
+      matrix: {
+        sizeA: 2, sizeB: 2,
+        a: [[1, 2], [3, 4]],
+        b: [[5, 6], [7, 8]]
+      },
+      plot2d: {
+        mode: 'function',
+        expr: 'sin(x)',
+        xExpr: 'cos(t)',
+        yExpr: 'sin(t)',
+        tMin: 0,
+        tMax: 6.2832,
+        viewport: { centerX: 0, centerY: 0, scale: 60 },
+        scene: { points: [], lines: [], circles: [] }
+      },
+      plot3d: {
+        expr: 'sin(x)*cos(y)',
+        xMin: -3, xMax: 3, yMin: -3, yMax: 3,
+        resolution: 40, palette: 'classic', wireframe: false
+      }
+    };
+  }
+
+  let project = null;
+  let currentId = null;
+
+  const scheduleSave = debounce(() => {
+    if (!project) return;
+    MLStore.save(project);
+    MLStore.setLast(project.id);
+  }, 800);
+
+  function touch() {
+    if (!project) return;
+    project.updatedAt = Date.now();
+    scheduleSave();
+  }
+
+  // ------------------------------------------------------------ 计算面板
+
+  const calcInput = $('#calc-input');
+  const calcResult = $('#calc-result');
+  const calcHint = $('#calc-hint');
+  const calcHistory = $('#calc-history');
+
+  function renderCalc() {
+    calcInput.value = project.calc.expr || '';
+    calcHistory.innerHTML = '';
+    for (const item of project.calc.history.slice(0, 30)) {
+      const row = document.createElement('div');
+      const left = document.createElement('span');
+      left.textContent = item.expr;
+      const right = document.createElement('span');
+      right.textContent = item.result;
+      right.style.color = 'var(--text-dim)';
+      row.append(left, right);
+      calcHistory.appendChild(row);
+    }
+    evaluateCalc(false);
+  }
+
+  function evaluateCalc(allowCommit) {
+    const raw = calcInput.value;
+    project.calc.expr = raw;
+    if (!raw.trim()) {
+      calcResult.textContent = '\u00a0';
+      calcResult.classList.remove('error');
+      return;
+    }
+    const res = MLExpr.evaluate(raw, { x: 0, y: 0, t: 0 });
+    if (res.error) {
+      calcResult.textContent = res.error.message;
+      calcResult.classList.add('error');
+      return;
+    }
+    calcResult.classList.remove('error');
+    calcResult.textContent = MLExpr.formatNumber(res.value);
+    if (allowCommit) {
+      const text = MLExpr.formatNumber(res.value);
+      project.calc.history.unshift({ expr: raw, result: text });
+      project.calc.history = project.calc.history.slice(0, 50);
+      renderCalcHistoryOnly();
+      touch();
+    }
+  }
+
+  function renderCalcHistoryOnly() {
+    calcHistory.innerHTML = '';
+    for (const item of project.calc.history.slice(0, 30)) {
+      const row = document.createElement('div');
+      const left = document.createElement('span');
+      left.textContent = item.expr;
+      const right = document.createElement('span');
+      right.textContent = item.result;
+      right.style.color = 'var(--text-dim)';
+      row.append(left, right);
+      calcHistory.appendChild(row);
+    }
+  }
+
+  calcInput.addEventListener('input', () => { project.calc.expr = calcInput.value; evaluateCalc(false); touch(); });
+  calcInput.addEventListener('keydown', (evt) => {
+    if (evt.key === 'Enter') { evt.preventDefault(); evaluateCalc(true); }
+  });
+  $('#btn-clear-history').addEventListener('click', () => {
+    project.calc.history = [];
+    renderCalcHistoryOnly();
+    touch();
+  });
+  $$('[data-insert]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const text = btn.dataset.insert;
+      const start = calcInput.selectionStart ?? calcInput.value.length;
+      const end = calcInput.selectionEnd ?? calcInput.value.length;
+      calcInput.value = calcInput.value.slice(0, start) + text + calcInput.value.slice(end);
+      calcInput.focus();
+      const pos = start + text.length;
+      calcInput.setSelectionRange(pos, pos);
+      project.calc.expr = calcInput.value;
+      evaluateCalc(false);
+      touch();
+    });
+  });
+
+  // ------------------------------------------------------------ 矩阵面板
+
+  let matrixOp = null;
+
+  function buildGrid(container, size, data) {
+    container.innerHTML = '';
+    container.style.gridTemplateColumns = `repeat(${size}, 62px)`;
+    for (let i = 0; i < size; i++) {
+      for (let j = 0; j < size; j++) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.value = String(data?.[i]?.[j] ?? 0);
+        input.dataset.row = i;
+        input.dataset.col = j;
+        input.addEventListener('input', () => { touch(); });
+        input.addEventListener('change', () => { runMatrixOp(); });
+        container.appendChild(input);
+      }
+    }
+  }
+
+  function readGrid(container, size) {
+    const out = Array.from({ length: size }, () => new Array(size).fill(0));
+    container.querySelectorAll('input').forEach((input) => {
+      const row = Number(input.dataset.row);
+      const col = Number(input.dataset.col);
+      const v = Number(input.value.trim());
+      out[row][col] = Number.isFinite(v) ? v : 0;
+    });
+    return out;
+  }
+
+  function renderMatrix() {
+    $('#size-a').value = String(project.matrix.sizeA);
+    $('#size-b').value = String(project.matrix.sizeB);
+    buildGrid($('#grid-a'), project.matrix.sizeA, project.matrix.a);
+    buildGrid($('#grid-b'), project.matrix.sizeB, project.matrix.b);
+    runMatrixOp();
+  }
+
+  function syncMatrixData() {
+    const sizeA = Number($('#size-a').value);
+    const sizeB = Number($('#size-b').value);
+    project.matrix.sizeA = sizeA;
+    project.matrix.sizeB = sizeB;
+    project.matrix.a = readGrid($('#grid-a'), sizeA);
+    project.matrix.b = readGrid($('#grid-b'), sizeB);
+  }
+
+  function matrixToTable(m, label) {
+    const table = document.createElement('table');
+    table.className = 'matrix';
+    for (const row of m) {
+      const tr = document.createElement('tr');
+      for (const v of row) {
+        const td = document.createElement('td');
+        td.textContent = MLExpr.formatNumber(v, 8);
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    }
+    const wrap = document.createElement('div');
+    if (label) {
+      const cap = document.createElement('div');
+      cap.className = 'hint';
+      cap.textContent = label;
+      wrap.appendChild(cap);
+    }
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function showMatrixError(message) {
+    const box = $('#matrix-result');
+    box.innerHTML = '';
+    const p = document.createElement('div');
+    p.className = 'result error';
+    p.textContent = message;
+    box.appendChild(p);
+  }
+
+  function runMatrixOp() {
+    if (!matrixOp) return;
+    syncMatrixData();
+    const A = project.matrix.a;
+    const B = project.matrix.b;
+    const box = $('#matrix-result');
+    box.innerHTML = '';
+
+    let result = null;
+    let label = '';
+    let scalar = null;
+
+    switch (matrixOp) {
+      case 'add': result = MLMatrix.add(A, B); label = 'A + B'; break;
+      case 'sub': result = MLMatrix.subtract(A, B); label = 'A − B'; break;
+      case 'mul': result = MLMatrix.multiply(A, B); label = 'A × B'; break;
+      case 'transpose': result = MLMatrix.transpose(A); label = 'Aᵀ'; break;
+      case 'det': result = MLMatrix.determinant(A); label = '|A|'; scalar = true; break;
+      case 'detb': result = MLMatrix.determinant(B); label = '|B|'; scalar = true; break;
+      case 'inv': result = MLMatrix.inverse(A); label = 'A⁻¹'; break;
+      default: return;
+    }
+
+    if (!result.ok) { showMatrixError(result.error); return; }
+
+    if (scalar) {
+      const p = document.createElement('div');
+      p.className = 'hint';
+      p.textContent = label;
+      const value = document.createElement('div');
+      value.className = 'result';
+      value.textContent = MLExpr.formatNumber(result.value, 10);
+      box.append(p, value);
+      return;
+    }
+
+    box.appendChild(matrixToTable(result.value, label));
+  }
+
+  $('#size-a').addEventListener('change', () => { renderMatrix(); touch(); });
+  $('#size-b').addEventListener('change', () => { renderMatrix(); touch(); });
+  $$('[data-op]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      matrixOp = btn.dataset.op;
+      runMatrixOp();
+    });
+  });
+
+  // ------------------------------------------------------------ 2D 面板
+
+  const canvas2d = $('#canvas-2d');
+  const renderer2d = MLPlot2D.createRenderer(canvas2d, {
+    colors: () => colors,
+    onStatus: (err) => {
+      const hint = document.querySelector('#panel-plot2d .canvas-hint');
+      hint.textContent = err ? `⚠ ${err}` : '拖动空白处平移 · 滚轮/双指缩放 · 拖动圆点改图形';
+      hint.style.color = err ? 'var(--danger)' : 'var(--text-dim)';
+    },
+    onSelect: (point) => { selectedPoint = point ? point.id : null; },
+    onSceneChange: () => { sync2dToProject(); touch(); }
+  });
+
+  let selectedPoint = null;
+
+  function sync2dToProject() {
+    const vp = renderer2d.state.viewport;
+    project.plot2d.viewport = { centerX: vp.centerX, centerY: vp.centerY, scale: vp.scale };
+    project.plot2d.scene = renderer2d.state.scene;
+  }
+
+  function sync2dFromProject() {
+    const p = project.plot2d;
+    renderer2d.state.mode = p.mode;
+    renderer2d.state.expr = p.expr;
+    renderer2d.state.xExpr = p.xExpr;
+    renderer2d.state.yExpr = p.yExpr;
+    renderer2d.state.tMin = p.tMin;
+    renderer2d.state.tMax = p.tMax;
+    const vp = renderer2d.state.viewport;
+    vp.centerX = p.viewport?.centerX ?? 0;
+    vp.centerY = p.viewport?.centerY ?? 0;
+    vp.scale = p.viewport?.scale ?? 60;
+    renderer2d.state.scene = p.scene && Array.isArray(p.scene.points)
+      ? p.scene
+      : { points: [], lines: [], circles: [] };
+
+    $('#expr-2d').value = p.expr;
+    $('#param-x').value = p.xExpr;
+    $('#param-y').value = p.yExpr;
+    $('#param-tmin').value = String(p.tMin);
+    $('#param-tmax').value = String(p.tMax);
+    $$('input[name="mode2d"]').forEach((r) => { r.checked = r.value === p.mode; });
+    $('#mode-function').style.display = p.mode === 'function' ? '' : 'none';
+    $('#mode-parametric').style.display = p.mode === 'parametric' ? '' : 'none';
+    renderer2d.draw();
+  }
+
+  const update2dExpr = debounce(() => {
+    project.plot2d.expr = $('#expr-2d').value;
+    project.plot2d.xExpr = $('#param-x').value;
+    project.plot2d.yExpr = $('#param-y').value;
+    project.plot2d.tMin = Number($('#param-tmin').value) || 0;
+    project.plot2d.tMax = Number($('#param-tmax').value) || 1;
+    renderer2d.state.expr = project.plot2d.expr;
+    renderer2d.state.xExpr = project.plot2d.xExpr;
+    renderer2d.state.yExpr = project.plot2d.yExpr;
+    renderer2d.state.tMin = project.plot2d.tMin;
+    renderer2d.state.tMax = project.plot2d.tMax;
+    renderer2d.draw();
+    touch();
+  }, 250);
+
+  ['#expr-2d', '#param-x', '#param-y', '#param-tmin', '#param-tmax'].forEach((sel) => {
+    $(sel).addEventListener('input', update2dExpr);
+  });
+
+  $$('input[name="mode2d"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      project.plot2d.mode = radio.value;
+      renderer2d.state.mode = radio.value;
+      $('#mode-function').style.display = radio.value === 'function' ? '' : 'none';
+      $('#mode-parametric').style.display = radio.value === 'parametric' ? '' : 'none';
+      renderer2d.draw();
+      touch();
+    });
+  });
+
+  function addPointAtViewCenter(offsetX = 0, offsetY = 0) {
+    const vp = renderer2d.state.viewport;
+    const { width, height } = renderer2d.getSize();
+    const x = vp.toWorldX(width / 2 + offsetX, width);
+    const y = vp.toWorldY(height / 2 + offsetY, height);
+    return MLPlot2D.Scene.addPoint(renderer2d.state.scene, x, y);
+  }
+
+  $('#btn-add-point').addEventListener('click', () => {
+    addPointAtViewCenter();
+    renderer2d.draw();
+    sync2dToProject();
+    touch();
+  });
+
+  $('#btn-add-line').addEventListener('click', () => {
+    const a = addPointAtViewCenter(-70, 30);
+    const b = addPointAtViewCenter(70, -30);
+    MLPlot2D.Scene.addLine(renderer2d.state.scene, a.id, b.id);
+    renderer2d.draw();
+    sync2dToProject();
+    touch();
+  });
+
+  $('#btn-add-circle').addEventListener('click', () => {
+    const c = addPointAtViewCenter();
+    const r = addPointAtViewCenter(60, 0);
+    MLPlot2D.Scene.addCircle(renderer2d.state.scene, c.id, r.id);
+    renderer2d.draw();
+    sync2dToProject();
+    touch();
+  });
+
+  $('#btn-del-element').addEventListener('click', () => {
+    if (!selectedPoint) { toast('先在图上点选一个点'); return; }
+    MLPlot2D.Scene.removePoint(renderer2d.state.scene, selectedPoint);
+    selectedPoint = null;
+    renderer2d.state.selectedId = null;
+    renderer2d.draw();
+    sync2dToProject();
+    touch();
+  });
+
+  $('#btn-reset-2d').addEventListener('click', () => {
+    renderer2d.reset();
+    sync2dToProject();
+    touch();
+  });
+
+  $('#btn-save-2d-img').addEventListener('click', () => {
+    downloadDataURL(renderer2d.toDataURL(), `数学工坊-2D-${Date.now()}.png`);
+    toast('图片已开始下载');
+  });
+
+  // ------------------------------------------------------------ 3D 面板
+
+  const canvas3d = $('#canvas-3d');
+  const renderer3d = MLPlot3D.createRenderer(canvas3d, { colors: () => colors });
+  let meshError = null;
+
+  function rebuild3d() {
+    const p = project.plot3d;
+    const compiled = MLExpr.compile(p.expr);
+    const hint = document.querySelector('#panel-plot3d .canvas-hint');
+    if (compiled.error) {
+      meshError = compiled.error.message;
+      hint.textContent = `⚠ ${meshError}`;
+      hint.style.color = 'var(--danger)';
+      return;
+    }
+    const mesh = MLPlot3D.buildMesh(
+      (x, y) => compiled.eval({ x, y, t: 0 }),
+      p.xMin, p.xMax, p.yMin, p.yMax, p.resolution
+    );
+    if (mesh.error) {
+      meshError = mesh.error;
+      hint.textContent = `⚠ ${meshError}`;
+      hint.style.color = 'var(--danger)';
+      return;
+    }
+    meshError = null;
+    hint.textContent = '拖动旋转 · 滚轮/双指缩放 · 缺口处代表函数在该处断开';
+    hint.style.color = 'var(--text-dim)';
+    renderer3d.state.palette = p.palette;
+    renderer3d.state.wireframe = p.wireframe;
+    renderer3d.setMesh(mesh);
+  }
+
+  const rebuild3dDebounced = debounce(rebuild3d, 380);
+
+  function render3dControls() {
+    const p = project.plot3d;
+    $('#expr-3d').value = p.expr;
+    $('#domain-xmin').value = String(p.xMin);
+    $('#domain-xmax').value = String(p.xMax);
+    $('#domain-ymin').value = String(p.yMin);
+    $('#domain-ymax').value = String(p.yMax);
+    $('#resolution').value = String(p.resolution);
+    $('#resolution-label').textContent = String(p.resolution);
+    $('#palette').value = p.palette;
+    $('#wireframe').checked = !!p.wireframe;
+  }
+
+  function read3dInputs() {
+    const p = project.plot3d;
+    p.expr = $('#expr-3d').value;
+    p.xMin = Number($('#domain-xmin').value);
+    p.xMax = Number($('#domain-xmax').value);
+    p.yMin = Number($('#domain-ymin').value);
+    p.yMax = Number($('#domain-ymax').value);
+    p.palette = $('#palette').value;
+    p.wireframe = $('#wireframe').checked;
+    p.resolution = Number($('#resolution').value);
+  }
+
+  $('#expr-3d').addEventListener('input', () => { read3dInputs(); rebuild3dDebounced(); touch(); });
+  ['#domain-xmin', '#domain-xmax', '#domain-ymin', '#domain-ymax'].forEach((sel) => {
+    $(sel).addEventListener('input', () => { read3dInputs(); rebuild3dDebounced(); touch(); });
+  });
+  $('#resolution').addEventListener('input', () => {
+    $('#resolution-label').textContent = $('#resolution').value;
+    read3dInputs();
+    rebuild3dDebounced();
+    touch();
+  });
+  $('#palette').addEventListener('change', () => {
+    read3dInputs();
+    renderer3d.state.palette = project.plot3d.palette;
+    renderer3d.draw();
+    touch();
+  });
+  $('#wireframe').addEventListener('change', () => {
+    read3dInputs();
+    renderer3d.state.wireframe = project.plot3d.wireframe;
+    renderer3d.draw();
+    touch();
+  });
+  $('#btn-reset-3d').addEventListener('click', () => renderer3d.resetView());
+  $('#btn-save-3d-img').addEventListener('click', () => {
+    downloadDataURL(renderer3d.toDataURL(), `数学工坊-3D-${Date.now()}.png`);
+    toast('图片已开始下载');
+  });
+
+  // ------------------------------------------------------------ 下载
+
+  function downloadDataURL(dataURL, fileName) {
+    const a = document.createElement('a');
+    a.href = dataURL;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  // ------------------------------------------------------------ 工程管理
+
+  const dialog = $('#dialog-projects');
+
+  function renderProjectList() {
+    const listEl = $('#project-list');
+    listEl.innerHTML = '';
+    const items = MLStore.list();
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'hint';
+      empty.textContent = '还没有工程';
+      listEl.appendChild(empty);
+      return;
+    }
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = 'project-item';
+
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = item.name + (item.id === project.id ? '（当前）' : '');
+      name.addEventListener('click', () => openProject(item.id));
+
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = new Date(item.updatedAt).toLocaleDateString('zh-CN');
+
+      const del = document.createElement('button');
+      del.className = 'ghost';
+      del.style.fontSize = '12px';
+      del.style.padding = '2px 8px';
+      del.textContent = '删';
+      del.addEventListener('click', () => {
+        if (!confirm(`删除工程「${item.name}」？不可恢复。`)) return;
+        MLStore.remove(item.id);
+        if (item.id === project.id) {
+          const next = MLStore.list()[0];
+          if (next) openProject(next.id);
+          else createProject('我的第一个工程');
+        } else {
+          renderProjectList();
+        }
+      });
+
+      row.append(name, meta, del);
+      listEl.appendChild(row);
+    }
+  }
+
+  function openProject(id) {
+    const loaded = MLStore.load(id);
+    if (!loaded) { toast('工程读取失败'); return; }
+    project = normalizeProject(loaded);
+    currentId = project.id;
+    MLStore.setLast(project.id);
+    applyProject();
+    renderProjectList();
+    if (dialog.open) dialog.close();
+    toast(`已打开：${project.name}`);
+  }
+
+  /** 补齐旧版本工程缺失的字段，避免读档后页面崩掉 */
+  function normalizeProject(raw) {
+    const base = defaultProject();
+    return {
+      ...base,
+      ...raw,
+      calc: { ...base.calc, ...(raw.calc || {}) },
+      matrix: { ...base.matrix, ...(raw.matrix || {}) },
+      plot2d: {
+        ...base.plot2d,
+        ...(raw.plot2d || {}),
+        viewport: { ...base.plot2d.viewport, ...((raw.plot2d || {}).viewport || {}) },
+        scene: (raw.plot2d && raw.plot2d.scene) || { points: [], lines: [], circles: [] }
+      },
+      plot3d: { ...base.plot3d, ...(raw.plot3d || {}) }
+    };
+  }
+
+  function createProject(name) {
+    project = defaultProject();
+    project.name = name || '新工程';
+    currentId = project.id;
+    MLStore.save(project);
+    MLStore.setLast(project.id);
+    applyProject();
+    renderProjectList();
+    toast(`已新建：${project.name}`);
+  }
+
+  function applyProject() {
+    renderCalc();
+    renderMatrix();
+    sync2dFromProject();
+    render3dControls();
+    rebuild3d();
+    // 切工程后需要重新量一次画布尺寸
+    requestAnimationFrame(() => { renderer2d.resize(); renderer3d.resize(); });
+  }
+
+  $('#btn-projects').addEventListener('click', () => {
+    renderProjectList();
+    dialog.showModal();
+    requestAnimationFrame(() => { renderer2d.resize(); renderer3d.resize(); });
+  });
+  $('#btn-close-projects').addEventListener('click', () => dialog.close());
+  $('#btn-new-project').addEventListener('click', () => {
+    const name = prompt('工程名称', `工程 ${MLStore.list().length + 1}`);
+    if (name === null) return;
+    createProject(name.trim() || '新工程');
+  });
+  $('#btn-save').addEventListener('click', () => {
+    if (!project) return;
+    syncMatrixData();
+    sync2dToProject();
+    read3dInputs();
+    MLStore.save(project);
+    MLStore.setLast(project.id);
+    toast('已保存到本机');
+  });
+  $('#btn-export-project').addEventListener('click', () => {
+    syncMatrixData();
+    sync2dToProject();
+    read3dInputs();
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    downloadDataURL(url, `${project.name || 'mathlab'}.json`);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast('工程已导出');
+  });
+
+  // ------------------------------------------------------------ 标签切换
+
+  $$('nav.tabs button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $$('nav.tabs button').forEach((b) => b.classList.toggle('active', b === btn));
+      $$('.panel').forEach((p) => p.classList.remove('active'));
+      $(`#panel-${btn.dataset.tab}`).classList.add('active');
+      requestAnimationFrame(() => { renderer2d.resize(); renderer3d.resize(); });
+    });
+  });
+
+  // ------------------------------------------------------------ 启动
+
+  window.addEventListener('resize', debounce(() => {
+    renderer2d.resize();
+    renderer3d.resize();
+  }, 120));
+
+  const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  const onThemeChange = () => {
+    colors = readColors();
+    renderer2d.setColors(colors);
+    renderer3d.setColors(colors);
+  };
+  if (darkQuery.addEventListener) darkQuery.addEventListener('change', onThemeChange);
+
+  function boot() {
+    const last = MLStore.lastId();
+    const loaded = last ? MLStore.load(last) : null;
+    if (loaded) {
+      project = normalizeProject(loaded);
+    } else {
+      const first = MLStore.list()[0];
+      if (first) project = normalizeProject(MLStore.load(first.id));
+      else project = defaultProject();
+      MLStore.save(project);
+    }
+    currentId = project.id;
+    MLStore.setLast(project.id);
+    applyProject();
+    renderCalcHistoryOnly();
+
+    // 首帧画布尺寸可能还没稳定，补一次
+    setTimeout(() => { renderer2d.resize(); renderer3d.resize(); }, 60);
+  }
+
+  boot();
+})();
+</script>
+
+</body>
+</html>
