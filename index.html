@@ -2136,8 +2136,14 @@ const MLStore = (() => {
     box.appendChild(matrixToTable(result.value, label));
   }
 
-  $('#size-a').addEventListener('change', () => { renderMatrix(); touch(); });
-  $('#size-b').addEventListener('change', () => { renderMatrix(); touch(); });
+  $('#size-a').addEventListener('change', () => {
+    project.matrix.sizeA = Number($('#size-a').value);
+    renderMatrix(); touch();
+  });
+  $('#size-b').addEventListener('change', () => {
+    project.matrix.sizeB = Number($('#size-b').value);
+    renderMatrix(); touch();
+  });
   $$('[data-op]').forEach((btn) => {
     btn.addEventListener('click', () => {
       matrixOp = btn.dataset.op;
